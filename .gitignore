@@ -16,6 +16,9 @@ build/
 coverage/
 .nyc_output/
 
+# Playwright e2e output (traces regenerated on demand)
+apps/web/e2e/.playwright/
+
 # IDE
 .vscode/
 .idea/

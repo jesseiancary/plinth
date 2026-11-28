@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react'
 import path from 'path'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 export default defineConfig({
   plugins: [react()],
@@ -8,6 +8,9 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
+    // Playwright specs live in e2e/ and use a different runner — keep Vitest out
+    // while preserving Vitest's built-in excludes (dist, cypress, config globs).
+    exclude: [...configDefaults.exclude, 'e2e/**'],
     // Disable Node.js 26 experimental localStorage to avoid warnings
     // jsdom provides its own Storage implementation which is more battle-tested
     env: {
