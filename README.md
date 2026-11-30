@@ -2,414 +2,168 @@
 
 [![CI](https://github.com/jesseiancary/plinth/actions/workflows/ci.yml/badge.svg)](https://github.com/jesseiancary/plinth/actions/workflows/ci.yml)
 
-A production-grade multi-tenant SaaS starter built as a public portfolio project.
+A production-grade **multi-tenant SaaS starter** - authentication, role-based access control, team invitations, API keys, and a fully documented public REST API - built as a portfolio project that also showcases disciplined, guardrails-first AI-assisted development.
 
-**Project Status:** Phase 1 Complete (Database & API Foundation) — Phase 2 In Progress
-(Authentication)
+## Screenshots
+
+The React dashboard, captured by the Playwright screenshot harness (`apps/web/e2e/screenshots.spec.ts`) driving the real seeded app through the Caddy HTTPS proxy.
+
+![Members](apps/web/e2e/screenshots/plinth-members.png)
+
+![Invitations](apps/web/e2e/screenshots/plinth-invitations.png)
+
+![API Keys](apps/web/e2e/screenshots/plinth-api-keys.png)
+
+![Settings](apps/web/e2e/screenshots/plinth-settings.png)
+
+![Security](apps/web/e2e/screenshots/plinth-security.png)
 
 ## Overview
 
-Plinth demonstrates a production-ready SaaS foundation with:
+Plinth is the foundation most SaaS products need before they can have customers: a multi-tenant backend where many organizations share one system without ever seeing each other's data, plus a React dashboard to drive it. It handles the critical plumbing - sign-up with email verification, JWT sessions, owner/admin/member roles, team invitations, programmatic API keys, and a documented public REST API - so a real product can be built on top instead of reinventing accounts and permissions.
 
-- Multi-tenant architecture (single database, row-level isolation)
-- RESTful API with OpenAPI specification
-- Disciplined development workflow with CI/CD and branch protection
-- Thoughtful use of AI-assisted development (Claude Code)
-
-This is a **portfolio project** showcasing both technical architecture and development process.
+It is a genuinely working product, not a mockup: every endpoint is validated at runtime with Zod, covered by integration tests, and documented in an OpenAPI 3.1 contract that CI keeps in sync with the implementation. A deliberate second goal runs alongside the code - demonstrating thoughtful AI-assisted development via a full `.claude/` system of rules, review commands, and specialized agents (see [AI_DEVELOPMENT.md](AI_DEVELOPMENT.md)).
 
 ## Features
 
-### Implemented ✅
+- **Authentication** - register, login, refresh, logout, and `/auth/me`, built from first principles (no auth library): JWT access tokens with httpOnly refresh-cookie rotation via a `tokenVersion`, bcrypt password hashing.
+- **Email verification & password reset** - accounts are materialized only after a single-use, SHA-256-hashed token is verified (enumeration-safe by construction); password reset invalidates all existing sessions.
+- **Multi-tenancy & RBAC** - single-database row-level isolation keyed on `organizationId`, an owner/admin/member role model, and a composable `requireRole()` guard. Org CRUD, member management, and owner-transfer with last-owner protection.
+- **Invitations** - create/validate/accept/list/revoke org invites with 72-hour single-use hashed tokens, including a public `/invite/:token` acceptance page.
+- **API keys** - generate (plaintext shown once, stored as a SHA-256 hash), scope to 13 granular permissions, list, and revoke, with fire-and-forget `lastUsedAt` tracking.
+- **Documented public API** - all 22 endpoints specified in OpenAPI 3.1, served interactively via Scalar at `/docs`, and compiled into a shared `@plinth/types` package for the frontend.
+- **React dashboard** - feature-organized pages for members, invitations, settings, API keys, and security, built on TanStack Query with cursor pagination and explicit loading/error/empty states.
 
-- Multi-tenant database schema with Prisma
-- Organization, User, Membership, Invitation, ApiKey models
-- Role-based access control foundation (Owner, Admin, Member)
-- Express API with comprehensive middleware stack
-- Health check endpoint with database connectivity
-- Scalar API documentation UI
-- Full CI/CD pipeline (Lint, Type Check, Test, Build, OpenAPI Validate)
-- GitHub branch protection and PR workflow
-- Integration test suite with Vitest + Supertest
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the full phase-by-phase build history.
 
-### Planned 🚧
-
-- JWT-based authentication with refresh tokens
-- User registration and login endpoints
-- Organization management endpoints
-- Invitation flow for team collaboration
-- API key generation and management
-- Frontend (React + Vite + Tailwind)
-- Type-safe API client generated from OpenAPI spec
-
-## Tech Stack
+## Tech stack
 
 ### Backend
 
-- **Runtime:** Node.js 18+ with TypeScript (strict mode, ESM)
-- **Framework:** Express.js with middleware stack
-- **Database:** PostgreSQL 15 + Prisma ORM
-- **Validation:** Zod (runtime type validation)
-- **API Docs:** OpenAPI 3.1 + Scalar UI
+- **Runtime:** Node.js 26 + TypeScript (strict mode, ESM)
+- **Framework:** Express 5 with a full middleware stack (helmet, CORS, cookie-parser, morgan, rate limiting, CSRF)
+- **Database:** PostgreSQL + Prisma 7 (via the `pg` driver adapter)
+- **Validation:** Zod 4 - every request body, query param, and env var validated at runtime
+- **Email:** dual transport - Nodemailer/SMTP (Mailpit) in dev, AWS SES v2 HTTPS API in prod - rendering React Email templates
+- **API docs:** OpenAPI 3.1 + Scalar UI
 
-### Frontend (Planned)
+### Frontend
 
-- **Framework:** React + Vite
-- **Styling:** Tailwind CSS
-- **Data Fetching:** TanStack Query (React Query)
+- **Framework:** React 19 + Vite 8
+- **Styling:** Tailwind CSS 4.3 (CSS-first `@theme` config)
+- **Data fetching:** TanStack Query 5 (all server state)
+- **Routing:** React Router 7
+- **HTTP:** Axios with interceptors for transparent token refresh
 
-### Development Tools
+### Testing & quality
 
-- **Package Manager:** pnpm workspaces (monorepo)
-- **Testing:** Vitest + Supertest (integration-first)
-- **Linting:** ESLint with TypeScript rules
-- **Formatting:** Prettier
-- **Git Hooks:** Husky + lint-staged
-- **CI/CD:** GitHub Actions (5-job pipeline)
-- **Containerization:** Docker Compose
+- **API:** Vitest 4 + Supertest (integration-first) + `vitest-openapi` contract tests
+- **Frontend:** React Testing Library + MSW
+- **E2E:** Playwright (portfolio screenshots + smoke test)
+- **Linting/format:** ESLint + Prettier, enforced via Husky + lint-staged
 
-## Architecture
+### Ops & architecture
 
-### Database Schema
+- **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/types`, `packages/openapi`,
+  `packages/validation`)
+- **Local dev:** Docker Compose with a Caddy reverse proxy (production-parity HTTPS)
+- **CI/CD:** GitHub Actions - a multi-job CI pipeline plus a migrate-gated deploy workflow
 
-**6 Models (Prisma):**
+## Getting started
 
-```
-User
-├── id, email (unique), password (hashed), name
-└── → Membership[]
-
-Organization
-├── id, name, slug (unique, indexed)
-└── → Membership[], Invitation[], ApiKey[]
-
-Membership (join table)
-├── userId → User
-├── organizationId → Organization
-├── role: OWNER | ADMIN | MEMBER
-└── unique [userId, organizationId]
-
-Invitation
-├── id, email, token (unique), role
-├── organizationId → Organization
-├── invitedBy (userId)
-└── expiresAt, acceptedAt
-
-ApiKey
-├── id, name, keyHash (unique)
-├── organizationId → Organization
-└── lastUsedAt
-
-WebhookEvent (future)
-├── id, provider, eventType
-├── payload (JSON), idempotencyKey (unique)
-└── processedAt
-```
-
-**Tenant Isolation:** Single database with `organizationId` on all tenant resources. All queries
-filtered by `organizationId` at application layer.
-
-### API Architecture
-
-**Express Middleware Stack:**
-
-1. Helmet (security headers)
-2. CORS
-3. JSON body parser
-4. Cookie parser (for refresh tokens)
-5. Morgan (request logging)
-6. Rate limiting (100 req/15min)
-7. Application routes
-8. 404 handler
-9. Global error handler (Zod + Prisma + AppError)
-
-**Error Response Format:**
-
-```json
-{
-  "error": {
-    "code": "ERROR_CODE",
-    "message": "Human-readable message",
-    "details": {}
-  }
-}
-```
-
-### Project Structure
-
-```
-plinth/
-├── apps/
-│   ├── api/                      # Express REST API
-│   │   ├── prisma/
-│   │   │   ├── schema.prisma     # Database schema
-│   │   │   └── seed.ts           # Test data
-│   │   └── src/
-│   │       ├── lib/
-│   │       │   ├── env.ts        # Zod env validation
-│   │       │   ├── errors.ts     # AppError class
-│   │       │   └── prisma.ts     # Client singleton
-│   │       ├── middleware/
-│   │       │   ├── error-handler.ts
-│   │       │   └── not-found.ts
-│   │       ├── routes/
-│   │       │   ├── health.ts
-│   │       │   └── health.test.ts
-│   │       ├── app.ts            # Express setup
-│   │       └── server.ts         # HTTP server
-│   │
-│   └── web/                      # React frontend (placeholder)
-│
-├── packages/
-│   ├── openapi/                  # OpenAPI 3.1 spec
-│   └── types/                    # Shared TypeScript types
-│
-├── .claude/                      # AI development workflow
-│   ├── rules/                    # Code style, API conventions, testing
-│   ├── commands/                 # Repeatable workflows (/review, /add-endpoint)
-│   ├── skills/                   # Auto-loaded context (openapi, prisma, rbac)
-│   └── agents/                   # Specialized subagents
-│
-├── .github/workflows/
-│   └── ci.yml                    # 5-job CI pipeline
-│
-├── docs/
-│   ├── ROADMAP.md               # Phase-by-phase plan
-│   └── GITHUB_SETUP.md          # GitHub CLI workflow
-│
-├── docker-compose.yml           # PostgreSQL service
-├── pnpm-workspace.yaml
-└── CLAUDE.md                    # Project context for AI development
-```
-
-### CI/CD Pipeline
-
-**5 GitHub Actions jobs (run in parallel):**
-
-1. **Lint** — ESLint with TypeScript type-checking
-2. **Type Check** — `tsc --noEmit` across workspace
-3. **Test** — Vitest integration tests with PostgreSQL service
-4. **Validate OpenAPI Spec** — Schema validation
-5. **Build** — Production build with Prisma client generation
-
-**Branch Protection:**
-
-- All changes require PR with passing CI checks
-- Squash merge preferred (clean history)
-- Auto-delete branches after merge
-
-## Getting Started
+All development runs inside Docker containers - **no local Node.js or pnpm installation required.**
 
 ### Prerequisites
 
-- Node.js 18+
-- pnpm 8+
-- PostgreSQL 14+
+- Docker 24+ and Docker Compose v2
+- Make (standard on macOS/Linux)
 
-### Installation
+### Setup
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/plinth.git
+# Clone
+git clone https://github.com/jesseiancary/plinth.git
 cd plinth
 
-# Install dependencies
-pnpm install
+# First-time setup: creates .env files (with auto-generated secrets),
+# builds images, runs migrations, and seeds the database
+make setup
 
-# Set up environment variables
-cp .env.example .env
-cp apps/api/.env.example apps/api/.env
-cp apps/web/.env.example apps/web/.env
-
-# Generate secure database password
-POSTGRES_PASSWORD=$(openssl rand -base64 32)
-echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD" >> .env
-
-# Update DATABASE_URL in apps/api/.env with the generated password
-# Edit other configuration values if needed
-
-# Run database migrations (database will be started automatically)
-docker compose up -d db
-pnpm --filter api db:migrate
-
-# Seed the database
-pnpm --filter api db:seed
-
-# Start all services (database + API + Web)
-pnpm dev
+# Start all services (db + api + web + caddy + mailpit) with hot reload
+make dev
 ```
 
-**Services will be running at:**
+That's it. `make setup` generates cryptographically secure credentials via `openssl` and wires them into the `.env` files, so there's nothing to fill in by hand.
 
-- Web Frontend: `https://localhost`
-- API: `https://localhost/api/v1/*`
-- API Health: `https://localhost/health`
-- API Docs: `https://localhost/docs`
-- PostgreSQL: `localhost:5432`
+### Services
 
-**Note:** Caddy automatically generates a self-signed certificate for localhost. Your browser will show a security warning - this is normal for local development. Accept the certificate to continue.
+| URL                          | Service                  |
+| ---------------------------- | ------------------------ |
+| `https://localhost`          | Web frontend             |
+| `https://localhost/api/v1/*` | REST API                 |
+| `https://localhost/health`   | API health check         |
+| `https://localhost/docs`     | Scalar API documentation |
 
-### Test Data
+Caddy serves a self-signed certificate for `localhost`, so your browser will show a one-time security warning - this is expected in local development.
 
-The seed script creates:
+### Seeded login
 
-- **User:** `admin@example.com` / `P@ssword123`
-- **Organization:** Acme Corporation (slug: `acme`)
-- **Membership:** Admin user is OWNER of Acme
+The seed script (`apps/api/prisma/seed.ts`) creates a ready-to-use account:
 
-### Current API Endpoints
-
-| Method | Endpoint  | Description                                  |
-| ------ | --------- | -------------------------------------------- |
-| GET    | `/health` | Health check with database connectivity test |
-| GET    | `/docs`   | Scalar API documentation UI                  |
-
-_More endpoints coming in Phase 2 (Authentication) and Phase 3 (Organizations)_
+- **Email:** `admin@example.com`
+- **Password:** `P@ssword123`
+- **Org:** Acme Corporation (`acme`), with the admin user as **owner**
 
 ## Development
 
-### Quick Start
-
 ```bash
-# Start all services (database + API + web)
-pnpm dev
+make help            # list all commands
+make dev             # start all services with logs
+make dev-detached    # start in the background
+make stop            # stop all services
 
-# Or use Make (alternative interface)
-make dev
+make test            # run API + web tests
+make test-docker     # run tests in an isolated, CI-parity environment
+make check           # lint + format + typecheck
 
-# Stop services when done
-pnpm stop        # or: make stop
+make db-migrate      # run Prisma migrations
+make db-seed         # seed the database
+make db-reset        # reset the database (destructive)
+make db-studio       # open Prisma Studio
 ```
 
-### Using Make (Optional)
+All `make` targets delegate to `pnpm` inside the containers; `pnpm` scripts work directly too if you prefer. See [docs/MAKEFILE.md](docs/MAKEFILE.md) and [docs/DOCKER.md](docs/DOCKER.md) for details.
 
-This project includes a **Makefile** for convenient development commands. All `pnpm` commands still work as before—the Makefile is an optional, polyglot-friendly interface.
+### Refreshing the screenshots
 
-```bash
-# View all available commands
-make help
-
-# Common workflows
-make dev          # Start all services
-make stop         # Stop all services
-make test         # Run tests
-make check        # Run lint + format + typecheck
-make db-migrate   # Run database migrations
-make db-seed      # Seed database
-
-# First-time setup (one command does everything)
-make setup
-```
-
-**When to use Make:**
-
-- Coming from Go/Python/Rust background
-- Adding non-Node.js services in the future
-- Prefer conventional Unix-style commands
-- Want self-documenting help menu (`make help`)
-
-**When to use pnpm:**
-
-- Prefer Node.js ecosystem conventions
-- Using IDE npm script panels
-- Writing CI/CD workflows (explicit dependencies)
-
-See [docs/MAKEFILE.md](docs/MAKEFILE.md) for detailed Makefile documentation and patterns for adding Go/Python services.
-
----
-
-### All Development Commands
-
-**Using pnpm:**
+The dashboard images above are produced by the Playwright harness against the live seeded app:
 
 ```bash
-pnpm dev          # Start all services
-pnpm test         # Run tests
-pnpm typecheck    # Type check
-pnpm lint         # Run linters
-pnpm build        # Build for production
-pnpm stop         # Stop services
+make dev-detached && make db-reset && make db-seed   # running, deterministic stack
+pnpm --filter web e2e:install                        # one-time: install Chromium
+pnpm --filter web e2e:screens                        # overwrites PNGs in apps/web/e2e/screenshots/
 ```
 
-**Using Make:**
+See [apps/web/e2e/README.md](apps/web/e2e/README.md) for how and why it drives the real login form.
 
-```bash
-make dev          # Start all services
-make test         # Run tests
-make check        # Lint + format + typecheck
-make build        # Build for production
-make stop         # Stop services
-make help         # Show all commands
-```
+## Testing & CI
 
-Both interfaces call the same underlying scripts—use whichever you prefer.
+- **Integration-first** API tests through the HTTP layer (Supertest), with an 80% coverage threshold enforced in CI.
+- **OpenAPI contract tests** (`vitest-openapi`) and a dedicated `openapi-validate` CI job catch any drift between the spec and the implementation.
+- **GitHub Actions CI** runs a multi-job pipeline on every PR: lint, typecheck, API tests, web tests, OpenAPI validation, secret scanning, build, Docker build, and security audits.
+- **Branch protection:** every change lands via PR with passing checks; squash-merge, auto-delete branch.
 
----
+A migrate-gated continuous-deployment workflow (`.github/workflows/deploy.yml`) targeting Railway
+(API) and Vercel (frontend) is configured as code; live deployment is not yet enabled.
 
-### Database Management
+## Documentation
 
-```bash
-# Generate Prisma client
-pnpm --filter api db:generate
-
-# Create a new migration
-pnpm --filter api db:migrate
-
-# Deploy migrations (CI/production)
-pnpm --filter api db:migrate:deploy
-
-# Reset database (drop all data)
-pnpm --filter api db:reset
-
-# Seed database with test data
-pnpm --filter api db:seed
-```
-
-## Code Conventions
-
-### TypeScript Style
-
-- **Strict mode** enabled across all packages
-- No `any` types (use `unknown` + type guards)
-- `const` only (no `let` unless reassignment truly required)
-- Named exports only (except React components)
-- ESM modules (`import`/`export`)
-
-### Validation & Types
-
-- **Zod schemas** for all I/O validation (request/response)
-- Types inferred from Zod: `z.infer<typeof Schema>`
-- Never duplicate types — single source of truth
-
-### Error Handling
-
-- Use `AppError` class for all known failures
-- `async`/`await` only (no `.then()` chains)
-- Always `try/catch` in Express route handlers
-
-### Testing
-
-- **Integration-first:** Test through HTTP layer (Supertest)
-- Tests colocated with source (`*.test.ts` next to `*.ts`)
-- Database reset before each test
-- 80% coverage threshold on API
-
-### Git Workflow
-
-- **Conventional commits:** `type(scope): description`
-- Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `ci`
-- Branch naming: `feat/`, `fix/`, `docs/`, `chore/`
-- All changes via PR with passing CI checks
-
-See [docs/GITHUB_SETUP.md](docs/GITHUB_SETUP.md) for complete GitHub CLI workflow.
-
-## Project Documentation
-
-- [CLAUDE.md](CLAUDE.md) — Project context and AI development workflow
-- [docs/ROADMAP.md](docs/ROADMAP.md) — Phase-by-phase development plan
-- [docs/GITHUB_SETUP.md](docs/GITHUB_SETUP.md) — GitHub CLI workflow reference
-- [apps/api/README.md](apps/api/README.md) — API documentation
-- [packages/openapi/README.md](packages/openapi/README.md) — API specification
+- [docs/PORTFOLIO.md](docs/PORTFOLIO.md) - hiring-manager-facing engineering writeup
+- [CLAUDE.md](CLAUDE.md) - project context and conventions (source of truth for AI development)
+- [AI_DEVELOPMENT.md](AI_DEVELOPMENT.md) - the thoughtful, guardrails-first AI workflow
+- [docs/ROADMAP.md](docs/ROADMAP.md) - phase-by-phase build history
+- [docs/DOCKER.md](docs/DOCKER.md) · [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) · [docs/SECURITY.md](docs/SECURITY.md) · [docs/LOGGING.md](docs/LOGGING.md)
+- [packages/openapi/README.md](packages/openapi/README.md) - API specification & type generation
 
 ## License
 
@@ -417,5 +171,4 @@ MIT
 
 ## Contributing
 
-This is a portfolio project and not currently accepting contributions. Feel free to fork and adapt
-for your own use.
+This is a portfolio project and is not currently accepting contributions. Feel free to fork and adapt it for your own use.
