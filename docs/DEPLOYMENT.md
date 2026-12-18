@@ -2,12 +2,19 @@
 
 This project deploys as two independent services:
 
-- **API** → [Railway](https://railway.com) (builds `docker/api.Dockerfile`, runs the Express server + Prisma against a managed Postgres).
-- **Web** → [Vercel](https://vercel.com) (builds the Vite SPA, serves static files with a client-side-routing fallback).
+- **API** → [Railway](https://railway.com) (builds the Express server, runs it with Prisma against a
+  managed Postgres).
+- **Web** → [Vercel](https://vercel.com) (builds the Vite SPA, serves static files with a
+  client-side-routing fallback).
 
-Continuous deployment is driven by [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml):
-every push to `main` (i.e. after a PR squash-merges) runs `prisma migrate deploy` against the
-production database, then deploys the API and the web app.
+Continuous deployment is driven by **each platform's native GitHub integration**: Railway and Vercel
+are both connected to this repo and redeploy automatically on every push to `main` (i.e. after a PR
+squash-merges). There is no GitHub Actions deploy workflow and no GitHub-side deploy secrets — each
+platform holds its own credentials and pulls from GitHub directly.
+
+Database migrations run as a **Railway pre-deploy command** (`prisma migrate deploy`), which Railway
+executes against the production database _before_ the new API release starts serving traffic. A
+failed migration aborts the release rather than shipping code against an unmigrated schema.
 
 > **One-time provisioning is manual.** Creating the Railway and Vercel projects and entering live
 > credentials cannot be scripted safely from this repo. Follow the checklist below once; after that,
@@ -18,19 +25,21 @@ production database, then deploys the API and the web app.
 ## Architecture at a glance
 
 ```
-                 push to main
-                      │
-            ┌─────────▼──────────┐
-            │  migrate (Actions) │  prisma migrate deploy → prod Postgres
-            └─────────┬──────────┘
-          ┌───────────┴───────────┐
-          ▼                       ▼
-  deploy-api (Railway)     deploy-web (Vercel)
-  docker/api.Dockerfile    vite build (SPA)
-          ▲                       │
-          │  /api/* proxied       ▼
-          └──────────────  https://<app>.vercel.app  ◀── browser (single origin)
-   (vercel.json rewrite)     SPA  +  /api/* → Railway
+                        push to main
+                             │
+            ┌────────────────┴────────────────┐
+            ▼                                  ▼
+   Railway (GitHub integration)      Vercel (GitHub integration)
+   ─────────────────────────────     ───────────────────────────
+   pre-deploy: prisma migrate         vite build (SPA)
+     deploy  → prod Postgres
+            │  then release                    │
+            ▼                                   ▼
+   plinthapi-production.up.railway.app   https://<app>.vercel.app  ◀── browser
+            ▲                                   │                       (single origin)
+            │  /api/* proxied                   ▼
+            └────────────────────────────  SPA  +  /api/* → Railway
+               (vercel.json rewrite)
 ```
 
 **Same-origin by design.** The browser only ever talks to the **Vercel origin**: Vercel serves the SPA
@@ -50,8 +59,7 @@ non-browser client. Mismatches surface as cookie/proxy failures at runtime, not 
 
 ## Prerequisites
 
-- A Railway account and a Vercel account.
-- Admin access to the GitHub repository (to add Actions secrets/variables).
+- A Railway account and a Vercel account, each with permission to connect this GitHub repository.
 - A transactional email setup. The app selects a transport via `EMAIL_TRANSPORT`: `smtp` (any SMTP
   provider; used by local Mailpit) or `ses` (the **AWS SES HTTPS API**). The live stack uses `ses`
   because Railway's Hobby plan blocks outbound SMTP. Production refuses to boot with the
@@ -64,13 +72,28 @@ non-browser client. Mismatches surface as cookie/proxy failures at runtime, not 
 
 1. Create a new Railway **project**.
 2. Add a **PostgreSQL** database to the project (New → Database → PostgreSQL).
-3. Add a **service** from this GitHub repo. In the service's **Settings**:
-   - **Config-as-code:** Railway auto-detects [`railway.json`](../railway.json) at the repo root, which
-     pins the Dockerfile builder (`docker/api.Dockerfile`), the start command, and the `/health`
-     healthcheck. No build settings need to be entered by hand.
-   - Note the service **name** — you'll set it as the `RAILWAY_SERVICE` repo variable in Step 3.
+3. Add a **service** from this GitHub repo (New → GitHub Repo), tracking the `main` branch. In the
+   service's **Settings → Build & Deploy**, configure:
+   - **Builder:** Dockerfile → `docker/api.Dockerfile`. Railway builds the file's final stage
+     (`production`) — the same image the CI boot smoke test exercises. No build or start command is
+     needed; the image's `CMD` starts the server.
+   - **Pre-deploy command:** `pnpm --filter @plinth/api db:migrate:deploy` — this applies pending
+     Prisma migrations before each release goes live (see the ordering caveat below).
+   - **Healthcheck path:** `/health` (recommended).
+
+   > The pre-deploy command runs **inside** Railway's network and inside the built image (which has
+   > pnpm, the Prisma CLI as a prod dependency, and `apps/api/prisma/`), so it uses the service's own
+   > `DATABASE_URL` (the Postgres plugin reference / internal URL) — the database never needs to be
+   > exposed publicly for migrations.
+
+   > The same `docker/api.Dockerfile` backs local dev (`docker-compose.yml`, `development` stage),
+   > isolated tests (`docker-compose.test.yml`, `development` stage), and the CI boot smoke test
+   > (`production` stage) — so dev, CI, and production share one build definition. (Railway's legacy
+   > config-as-code `railway.json` is deprecated and cannot be enabled for new services, so the builder
+   > is selected in the dashboard.)
+
 4. Generate a public domain for the service (Settings → Networking → Generate Domain). This is your
-   **API origin** (e.g. `https://plinth-api-production.up.railway.app`).
+   **API origin** (e.g. `https://plinthapi-production.up.railway.app`).
 5. Set the service's environment **variables** (Variables tab). Railway injects `PORT` and (via the
    Postgres plugin reference) `DATABASE_URL` automatically — reference the database with
    `${{ Postgres.DATABASE_URL }}` rather than pasting a connection string.
@@ -126,38 +149,15 @@ non-browser client. Mismatches surface as cookie/proxy failures at runtime, not 
 
 ---
 
-## Step 3 — Wire up GitHub Actions
+## Step 3 — First deploy
 
-The deploy workflow authenticates to both platforms with repository secrets and targets the Railway
-service by name. Add these under **Settings → Secrets and variables → Actions**.
+Both platforms are connected to `main`, so a push (or merge) to `main` triggers both deploys
+automatically. Trigger the first one by merging a PR to `main`, or use each dashboard's **Deploy** /
+**Redeploy** button.
 
-**Secrets:**
-
-| Secret              | Where to get it                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------ |
-| `DATABASE_URL`      | Railway Postgres connection string (the **public** URL) — used by the migrate job    |
-| `RAILWAY_TOKEN`     | Railway → Project Settings → Tokens → create a **project token** (scope: production) |
-| `VERCEL_TOKEN`      | Vercel → Account Settings → Tokens                                                   |
-| `VERCEL_ORG_ID`     | Vercel project → Settings → General (or `.vercel/project.json` after `vercel link`)  |
-| `VERCEL_PROJECT_ID` | same as above                                                                        |
-
-**Variables:**
-
-| Variable          | Value                                      |
-| ----------------- | ------------------------------------------ |
-| `RAILWAY_SERVICE` | the Railway API service name from Step 1.3 |
-
-> The migrate job connects from a GitHub-hosted runner, so `DATABASE_URL` here must be the Railway
-> **public** Postgres URL (the internal `*.railway.internal` host is only reachable inside Railway's
-> network). The API service itself should keep using the plugin reference / internal URL.
-
----
-
-## Step 4 — First deploy
-
-1. Merge a PR to `main` (or re-run the `Deploy` workflow manually once it exists on `main`).
-2. Watch the three jobs in the Actions tab: `migrate` → then `deploy-api` and `deploy-web` in parallel.
-3. Verify:
+1. Watch the Railway deployment: the pre-deploy step runs `prisma migrate deploy`, then the release
+   starts. Watch the Vercel deployment build and promote to production in parallel.
+2. Verify:
    - `GET https://<api-origin>/health` (the Railway origin) returns `200`.
    - `GET https://<app-origin>/api/v1/...` (the Vercel origin) reaches the API — confirms the
      `vercel.json` `/api/*` proxy destination is correct.
@@ -171,10 +171,11 @@ service by name. Add these under **Settings → Secrets and variables → Action
 
 ## Migrate → release ordering caveat
 
-`.github/workflows/deploy.yml` runs `prisma migrate deploy` **before** the new API image goes live, so
-there is a brief window where the **new schema** is serving the **old binary**. For most migrations this
-is harmless, but two migrations in this project's history are sensitive and are worth understanding if
-you deploy an older revision:
+Railway runs the pre-deploy `prisma migrate deploy` **before** the new API release starts serving, so
+there is a brief window where the **new schema** is serving the **old binary** (the currently-live
+release keeps handling traffic until the new one is healthy). For most migrations this is harmless, but
+two migrations in this project's history are sensitive and are worth understanding if you deploy an
+older revision:
 
 - **`add_email_verification_to_users` (original PR 2):** backfills `emailVerified = true` only for rows
   that exist when it runs. A user who registers through the _old_ binary during the cutover window lands
@@ -188,10 +189,10 @@ you deploy an older revision:
   swept on a later run or left unable to log in. The two verification code paths (User-column vs
   pending-registration) must never run against the same schema.
 
-**Mitigation:** deploy during a low-traffic window and keep the migrate→release gap small (the workflow
-already gates the deploys on the migrate job to minimize it). For a high-stakes cutover, briefly pause
-registrations. Both app deploys are gated on `migrate`, so a failed migration aborts the release rather
-than shipping code against an unmigrated schema.
+**Mitigation:** deploy during a low-traffic window and keep the migrate→release gap small (the
+pre-deploy command runs immediately before the release). For a high-stakes cutover, briefly pause
+registrations. Because a failed pre-deploy migration aborts the release, Railway will not ship code
+against an unmigrated schema.
 
 ---
 

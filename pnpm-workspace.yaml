@@ -3,7 +3,7 @@ packages:
   - 'packages/*'
 overrides:
   # Patched transitives buried in Prisma's dev/config tooling graph that a
-  # Prisma bump alone does not move. See docs/SECURITY_FOLLOWUP.md item 4.
+  # Prisma bump alone does not move.
   #
   # fast-uri: prisma > @prisma/dev > @prisma/streams-local > ajv > fast-uri
   #   resolves vulnerable 3.1.3. Constrained to ^3.x to satisfy ajv's
@@ -26,6 +26,13 @@ overrides:
   #   Prisma bump alone won't move it; float it up within effect's 3.x major
   #   (API-compatible) to clear the high-severity prod advisory.
   effect: '^3.22.1'
+  # cross-spawn: prisma > @prisma/dev > foreground-child > cross-spawn (also via
+  #   @prisma/client > prisma) resolves vulnerable 7.0.6 (Windows argument/
+  #   command injection, patched 7.1.1 — GHSA-ghv9-86vm-4v8m critical,
+  #   GHSA-m6qr-m48x-3xhh + GHSA-w3gc-668g-rf8f high). foreground-child pins
+  #   cross-spawn@^7.0.6, so a Prisma bump alone won't move it; float it up
+  #   within cross-spawn's 7.x major (API-compatible) to clear the prod advisories.
+  cross-spawn: '^7.1.1'
 allowBuilds:
   '@prisma/client': true
   '@prisma/engines': true

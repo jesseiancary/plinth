@@ -291,6 +291,19 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # Run the production image's pre-deploy migration — the exact command Railway runs as its
+      # pre-deploy step (`pnpm --filter @plinth/api db:migrate:deploy`), in the exact production
+      # image, against the CI Postgres. This catches a missing Prisma CLI config / schema /
+      # migrations in the image, which the boot test below cannot: the server connects via the
+      # runtime adapter (src/lib/db.ts) and never invokes the migrate CLI. (Regression guard for
+      # prisma.config.ts being left out of the production stage.)
+      - name: Smoke-test the pre-deploy migration (prisma migrate deploy)
+        run: |
+          docker run --rm --network host \
+            -e DATABASE_URL=postgresql://postgres:0123456798abcfef0123456789abcdef@localhost:5432/plinth_test \
+            plinth-api:ci \
+            pnpm --filter @plinth/api db:migrate:deploy
+
       # Actually RUN the image. A plain `docker build` only type-checks/compiles; it
       # never executes the compiled server, so a workspace package that isn't
       # node-loadable in production would pass the build and only crash-loop once

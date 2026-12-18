@@ -95,6 +95,11 @@ RUN pnpm install --frozen-lockfile --prod
 # Copy Prisma schema and migrations (needed for prisma migrate deploy)
 COPY apps/api/prisma ./apps/api/prisma/
 
+# Copy the Prisma CLI config. It lives at apps/api/prisma.config.ts (outside the prisma/
+# dir above), and Prisma 7 reads the datasource URL from it for `prisma migrate deploy`.
+# Without it, the pre-deploy migrate finds no datasource.url and the release aborts.
+COPY apps/api/prisma.config.ts ./apps/api/
+
 # Generate Prisma Client in production mode
 RUN pnpm --filter api db:generate
 
@@ -134,5 +139,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # Start production server. The entry is dist/src/server.js (not dist/server.js):
 # the api tsconfig uses rootDir "." and includes prisma/, so tsc mirrors the source
 # tree under dist/ (src/server.ts -> dist/src/server.js). Keep in sync with
-# railway.json's startCommand and apps/api/package.json's "start".
+# apps/api/package.json's "start" and the Railway service's start command.
 CMD ["node", "apps/api/dist/src/server.js"]
