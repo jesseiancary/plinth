@@ -67,7 +67,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the full phase-by-phase build history
 - **Monorepo:** pnpm workspaces (`apps/api`, `apps/web`, `packages/types`, `packages/openapi`,
   `packages/validation`)
 - **Local dev:** Docker Compose with a Caddy reverse proxy (production-parity HTTPS)
-- **CI/CD:** GitHub Actions - a multi-job CI pipeline plus a migrate-gated deploy workflow
+- **CI/CD:** GitHub Actions multi-job CI pipeline; continuous deployment via Railway and Vercel native GitHub integrations, with migrations gated by a Railway pre-deploy command
 
 ## Getting started
 
@@ -153,8 +153,10 @@ See [apps/web/e2e/README.md](apps/web/e2e/README.md) for how and why it drives t
 - **GitHub Actions CI** runs a multi-job pipeline on every PR: lint, typecheck, API tests, web tests, OpenAPI validation, secret scanning, build, Docker build, and security audits.
 - **Branch protection:** every change lands via PR with passing checks; squash-merge, auto-delete branch.
 
-A migrate-gated continuous-deployment workflow (`.github/workflows/deploy.yml`) targeting Railway
-(API) and Vercel (frontend) is configured as code; live deployment is not yet enabled.
+Continuous deployment is designed around each platform's native GitHub integration — Railway (API)
+and Vercel (frontend) redeploy on every push to `main`, with migrations gated by a Railway pre-deploy
+`prisma migrate deploy` command. One-time provisioning is manual and not yet performed, so live
+deployment is not yet enabled; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Documentation
 

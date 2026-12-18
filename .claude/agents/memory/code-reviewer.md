@@ -146,8 +146,8 @@ verification` was later removed entirely (don't expect it). **Confirmed miss in 
   because their esbuild-based loaders remap `.js` -> sibling `.ts`. Plain `node` does not — not even
   with native TS type-stripping (Node 26) — so `node apps/api/dist/server.js` throws
   `ERR_MODULE_NOT_FOUND` on the first static import that reaches `@plinth/validation` (e.g.
-  `routes/auth.ts`). This means `docker/api.Dockerfile`'s `production` stage / `railway.json`'s
-  `startCommand` crash-loop on boot. Pre-existing in the Dockerfile (untouched by PR6's diff) and
+  `routes/auth.ts`). This means `docker/api.Dockerfile`'s `production` stage / the Railway service's
+  `node dist/src/server.js` start command crash-loop on boot. Pre-existing in the Dockerfile (untouched by PR6's diff) and
   never caught because `ci.yml` never builds/runs the Docker image or the compiled `dist/server.js`.
   Flag as Critical on every future deploy/Docker-related PR until `packages/validation` either gets
   a real build step producing compiled `.js` output that production points `exports` at, or the
